@@ -20,6 +20,7 @@ const ui = {
   motion: $('btn-motion'),
   music: $('btn-music'),
   fullscreen: $('btn-fullscreen'),
+  intro: $('intro'),
   fallback: $('fallback'),
   focus: $('focus'),
 };
@@ -193,7 +194,7 @@ async function main() {
     onFullscreenChange: (full) => ui.fullscreen.setAttribute('aria-pressed', String(full)),
   });
 
-  setupMusic(ui.music);
+  const music = setupMusic(ui.music);
 
   ui.stats.textContent = `${rose.stats.languages} languages · ${rose.stats.words.toLocaleString()} words`;
 
@@ -242,12 +243,36 @@ async function main() {
   window.__rose = { director, rose, quality, renderer, atlas, translations }; // handy for debugging
   setProgress('', 1);
   ui.loader.classList.add('hide');
-  ui.controls.classList.add('show');
+
+  /* start: play the music straight away where the browser allows it; where it
+     wants a tap first, show a small "For Somprity" screen whose tap starts the
+     music and the formation together */
+  let held = true; // the formation waits at its first frame until it begins
+  let begun = false;
+  function begin() {
+    if (begun) return;
+    begun = true;
+    held = false;
+    director.replay();
+    ui.controls.classList.add('show');
+    if (!ui.intro.hidden) {
+      ui.intro.classList.remove('show');
+      setTimeout(() => { ui.intro.hidden = true; }, 1000);
+    }
+  }
+  ui.intro.addEventListener('click', () => { music.play(); begin(); });
+  music.audio.addEventListener('playing', begin, { once: true }); // autoplay that was only slow
+  music.autoplay().then((r) => {
+    if (r !== 'blocked' || begun) { begin(); return; }
+    ui.intro.hidden = false;
+    requestAnimationFrame(() => ui.intro.classList.add('show'));
+    ui.intro.focus({ preventScroll: true });
+  });
 
   function frame() {
     clock.update();
     const dt = Math.min(clock.getDelta(), 0.05);
-    director.update(dt);
+    director.update(held ? 0 : dt);
     interactions.update(dt);
     if (director.userCamera) controls.update();
     if (useBloom) composer.render();

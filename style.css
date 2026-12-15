@@ -60,6 +60,45 @@ body { font: 16px/1.5 var(--serif); }
 }
 @keyframes breathe { 50% { opacity: 0.45; } }
 
+/* "For Somprity" start screen (only when the browser needs a tap for sound) */
+#intro {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: radial-gradient(ellipse at center, rgba(255, 111, 177, 0.07), transparent 60%);
+  color: inherit;
+  font-family: var(--serif);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 1s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+#intro[hidden] { display: none; }
+#intro.show { opacity: 1; }
+#intro, #intro:focus, #intro:focus-visible { outline: none; }
+#intro .for {
+  font-style: italic;
+  font-weight: 300;
+  font-size: clamp(30px, 5.2vw, 52px);
+  letter-spacing: 0.03em;
+  color: #ffe3f0;
+  text-shadow: 0 0 24px rgba(255, 111, 177, 0.55);
+}
+#intro .tap {
+  font-size: clamp(12px, 1.4vw, 14px);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--soft);
+  animation: breathe 2.6s ease-in-out infinite;
+}
+
 /* closing message: appears only once the rose is complete */
 #message {
   position: fixed;
