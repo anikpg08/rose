@@ -128,18 +128,33 @@ export function setupMusic(button, sources = ['assets/audio/audio.mp3', 'audio.m
   let ready = false;
   let fadeTimer = 0;
 
+  let failed = false;
+  let unlocked = false; // a click/tap/key has happened, so the browser allows play()
+
   const show = () => {
     button.hidden = false;
     button.setAttribute('aria-pressed', String(wanted));
     button.title = wanted ? 'Mute music (P)' : 'Play music (P)';
   };
-  audio.addEventListener('canplay', () => { if (!ready) { ready = true; show(); } });
+  // phones (and some desktop browsers) don't download audio until the first tap,
+  // so 'canplay' may never fire on its own: show the button as soon as the file is
+  // known to exist, and start playback on the first gesture whatever its state
+  const onReady = () => {
+    if (ready) return;
+    ready = true; show();
+    if (unlocked) play();
+  };
+  audio.addEventListener('loadedmetadata', onReady);
+  audio.addEventListener('canplay', onReady);
   audio.addEventListener('error', () => {
     srcIndex++;
     if (srcIndex < sources.length) { audio.src = sources[srcIndex]; audio.load(); }
-    else { ready = false; button.hidden = true; } // no music file: stay silent
+    else { failed = true; ready = false; button.hidden = true; console.warn('Rose of Love: no music file found at', sources.join(' or ')); }
   });
   audio.src = sources[0];
+  audio.load();
+  // if the file answers at all, show the button even before the browser buffers it
+  fetch(sources[0], { method: 'HEAD' }).then((r) => { if (r.ok && !failed) show(); }).catch(() => {});
 
   function fadeTo(target, ms, then) {
     clearInterval(fadeTimer);
@@ -151,8 +166,8 @@ export function setupMusic(button, sources = ['assets/audio/audio.mp3', 'audio.m
     }, 50);
   }
   function play() {
-    if (!ready || !wanted) return;
-    const p = audio.play();
+    if (failed || !wanted) return;
+    const p = audio.play(); // also starts the download if the browser held it back
     if (p && p.then) p.then(() => fadeTo(0.6, 2500)).catch(() => { /* blocked until a gesture */ });
     else fadeTo(0.6, 2500);
   }
@@ -160,30 +175,56 @@ export function setupMusic(button, sources = ['assets/audio/audio.mp3', 'audio.m
 
   function toggle() {
     wanted = !wanted;
+    unlocked = true;
     try { localStorage.setItem(KEY, wanted ? 'on' : 'off'); } catch (e) { /* ignore */ }
     show();
     if (wanted) play(); else pause();
   }
   button.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
 
-  // first interaction anywhere unlocks audio
+  // the first interaction anywhere unlocks audio; keep listening until it is really playing
   const unlock = (e) => {
-    if (e.target === button) return;
+    if (e.target === button || e.target.closest?.('#btn-music')) return;
+    unlocked = true;
     play();
-    if (!audio.paused || !ready) {
+    audio.addEventListener('playing', () => {
       window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('touchend', unlock, true);
       window.removeEventListener('keydown', unlock, true);
-    }
+    }, { once: true });
   };
   window.addEventListener('pointerdown', unlock, true);
+  window.addEventListener('touchend', unlock, true);
   window.addEventListener('keydown', unlock, true);
   window.addEventListener('keydown', (e) => {
-    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'p' && ready) toggle();
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'p' && !failed) toggle();
   });
   // pause while the tab is hidden
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) audio.pause();
-    else if (wanted && ready && audio.currentTime > 0) audio.play().catch(() => {});
+    else if (wanted && !failed && audio.currentTime > 0) audio.play().catch(() => {});
   });
-  return { audio, toggle };
+  // does a music file exist at all? (checked without needing a tap)
+  const hasFile = (async () => {
+    for (const src of sources) {
+      try { const r = await fetch(src, { method: 'HEAD', cache: 'no-store' }); if (r.ok) return true; } catch (e) { /* try the next */ }
+    }
+    return false;
+  })();
+
+  /** Try to start the music without a tap. Resolves 'playing', 'blocked', 'off' (muted by the visitor) or 'none' (no file). */
+  async function autoplay() {
+    if (!(await hasFile) || failed) return 'none';
+    if (!wanted) return 'off';
+    try {
+      const p = audio.play();
+      await Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 2500))]);
+      fadeTo(0.6, 2500);
+      return 'playing';
+    } catch (e) {
+      return 'blocked'; // the browser wants a tap first (it may still start later if it was only slow)
+    }
+  }
+
+  return { audio, toggle, play: () => { unlocked = true; play(); }, autoplay };
 }
